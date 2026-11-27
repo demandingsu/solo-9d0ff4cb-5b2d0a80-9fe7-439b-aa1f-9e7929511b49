@@ -128,12 +128,13 @@ button, .btn {
   white-space: nowrap;
 }
 button:hover { background: #f2f0ea; }
-button.primary {
+a.btn { display: inline-block; text-decoration: none; }
+button.primary, .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
-button.primary:hover { background: #264c42; }
+button.primary:hover, .btn.primary:hover { background: #264c42; }
 button.danger { color: var(--warn); }
 button.lock-btn { color: var(--lock); border-color: #e7d29a; background: var(--lock-soft); }
 button.unlock-btn { color: var(--lock); border-color: #e7d29a; background: #fff; }

@@ -21,7 +21,19 @@ from flask import (
     url_for,
 )
 
-from continuity import Model, Prop, Shot, Take, analyze
+import continuity
+from continuity import Model, Prop, Shot, Take
+
+
+def analyze(model: Model) -> dict:
+    """Delegate to the optimized solver.
+
+    Resolving ``continuity.analyze`` at call time keeps monkeypatching of
+    either ``app.analyze`` or ``continuity.analyze`` effective for all three
+    entry points (homepage, ``/api/analysis`` and the lock trial).
+    """
+    return continuity.analyze(model)
+
 
 DATABASE_PATH = os.environ.get("DATABASE_PATH", os.path.join("instance", "film.db"))
 MAX_PROPS = 3
@@ -273,8 +285,15 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.route("/")
     def index():
         model = load_model(get_db())
-        report = analyze(model)
-        view = build_view(model, report)
+        try:
+            report = analyze(model)
+            view = build_view(model, report)
+        except Exception:
+            # The lock trial already rolls its write back; if the saved
+            # state still cannot be analyzed (transient fault), offer a
+            # retry page instead of a bare 500.
+            app.logger.exception("analysis failed on homepage")
+            return render_template("retry.html"), 200
         return render_template("index.html", max_props=MAX_PROPS, **view)
 
     @app.post("/props")
@@ -438,24 +457,39 @@ def create_app(test_config: dict | None = None) -> Flask:
         if not row["locked"]:
             # Validate the candidate lock before committing. If the new lock
             # leaves the film unsolvable, roll back so the previous locks and
-            # candidate lists remain exactly as they were.
-            conn.execute("BEGIN IMMEDIATE")
+            # candidate lists remain exactly as they were. If the trial
+            # computation itself errors, the trial write is rolled back too:
+            # every previously saved lock stays committed and the user is
+            # asked to retry instead of getting a 500 page.
             try:
+                conn.execute("BEGIN IMMEDIATE")
                 conn.execute("UPDATE takes SET locked = 1 WHERE id = ?", (take_id,))
                 report = analyze(load_model(conn))
-                if report["valid"]:
-                    conn.execute("COMMIT")
-                    flash("已锁定条次，全片候选已更新。", "ok")
-                else:
-                    conn.execute("ROLLBACK")
-                    reason = f"原因：{report['reason']}" if report["reason"] else ""
-                    flash(
-                        "该条次无法锁定：锁定后全片无解，原锁定与候选保持不变。" + reason,
-                        "error",
-                    )
             except Exception:
+                app.logger.exception(
+                    "trial-lock computation failed for take %s", take_id
+                )
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                flash(
+                    "试锁计算时出错：此前已保存的锁定均已保留，候选结果未改动。"
+                    "请重试一次；若反复出现，请检查相关素材数据。",
+                    "error",
+                )
+                return redirect(url_for("index"))
+
+            if report["valid"]:
+                conn.execute("COMMIT")
+                flash("已锁定条次，全片候选已更新。", "ok")
+            else:
                 conn.execute("ROLLBACK")
-                raise
+                reason = f"原因：{report['reason']}" if report["reason"] else ""
+                flash(
+                    "该条次无法锁定：锁定后全片无解，原锁定与候选保持不变。" + reason,
+                    "error",
+                )
         else:
             with transaction() as tx:
                 tx.execute("UPDATE takes SET locked = 0 WHERE id = ?", (take_id,))

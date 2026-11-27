@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>试锁计算出错 · 道具接戏选片台</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <h1>道具接戏选片台</h1>
+</header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
+  {% endwith %}
+
+  <section class="panel">
+    <h2>求解暂时未能完成</h2>
+    <p>试锁计算时出现错误，本次试锁的改动已经回滚，此前已保存的锁定与候选都保持不变。</p>
+    <p class="muted small">这通常是临时性问题，请返回首页重试；若反复出现，请检查相关镜头与素材的状态数据。</p>
+    <div class="toolbar">
+      <a class="btn primary" href="{{ url_for('index') }}">返回首页并重试</a>
+    </div>
+  </section>
+</main>
+</body>
+</html>
